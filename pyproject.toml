@@ -1,0 +1,16 @@
+[project]
+name = "tripagent"
+version = "0.1.0"
+description = "Multi-agent travel planner — Best Time to Book Predictor"
+requires-python = ">=3.11"
+dependencies = [
+    "claude-agent-sdk",
+    "tavily-python",
+    "streamlit",
+    "plotly",
+    "pydantic",
+    "python-dotenv",
+]
+
+[project.scripts]
+tripagent = "agents.orchestrator:main"
