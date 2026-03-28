@@ -1,122 +1,163 @@
-# TripAgent — Best Time to Book Predictor
+# TripAgent — AI Travel Advisor
 
-A multi-agent AI system that predicts the optimal time to book flights and hotels by searching the web in real-time. No static data, no pre-built indexes — the agents go out and find information like a real travel advisor.
+A multi-skill agentic travel planner that searches the web in real-time to help you find flights, hotels, optimal booking times, travel intel, and full itineraries — all through a conversational chat interface.
 
-**Live demo:** Run locally with `streamlit run ui/app.py`
+No static data. No pre-built indexes. The agent goes out and finds information like a real travel advisor.
 
-## What It Does
+## What Makes This Different
 
-Give it a route and travel month:
+Most travel AI projects are a single prompt → ChatGPT → text output. TripAgent is an **agentic system** with:
 
-```
-"Best time to book flights from Hyderabad to Bali in April 2026"
-```
+- **Skill-based architecture** — 6 modular skills, each with its own tools and prompts. An LLM-powered orchestrator routes queries to the right skill(s).
+- **Live web search** — Every price, festival date, and visa requirement comes from real-time Tavily web search. No hallucinated prices.
+- **Multi-skill chaining** — Complex queries like "Plan a trip to Bali" automatically chain: best time to book → flight search → hotel search → itinerary planner.
+- **Source attribution** — Every recommendation links back to its source URL. Full traceability.
+- **Conversational UI** — Chat-based interface with live agent activity feed showing the orchestration in real-time.
 
-It returns:
-- Real-time flight/hotel prices from multiple sources
-- Festival and holiday alerts that spike prices
-- Optimal advance booking window
-- Direct booking links to the cheapest options
-- Every recommendation backed by source URLs
+## Skills
+
+| Skill | What it does | Example query |
+|-------|-------------|---------------|
+| ✈️ Flight Search | Search and compare flights across OTAs | "Find flights from Delhi to Bali in April" |
+| 🏨 Hotel Search | Find hotels with pricing, ratings, booking links | "Hotels near beach in Goa under $100/night" |
+| ⏰ Best Time to Book | Predict optimal booking timing with price forecasts | "When should I book Hyderabad to Bangkok?" |
+| 📋 Itinerary Planner | Build day-by-day plans with activities and costs | "Plan a 5-day itinerary for Bangkok" |
+| 🌍 Destination Intel | Visa, weather, festivals, safety, local tips | "Do I need a visa for Vietnam from India?" |
+| 🆚 Trip Compare | Side-by-side destination comparison | "Compare Bali vs Phuket for April" |
 
 ## Architecture
 
-Three research agents run in parallel, each searching the web for different signals. An orchestrator consolidates everything into a single actionable prediction.
+```
+User: "Plan a 5-day trip to Bali from Hyderabad in April"
+  │
+  ▼
+┌─────────────────────────────────────────────┐
+│            SKILL ORCHESTRATOR               │
+│                                             │
+│  Claude classifies intent, extracts params, │
+│  builds execution plan:                     │
+│                                             │
+│  1. best_time_to_book (find cheapest dates) │
+│  2. flight_search (find flights)            │
+│  3. hotel_search (find hotels)              │
+│  4. itinerary_planner (build day plan)      │
+└──────┬──────┬──────┬──────┬────────────────┘
+       │      │      │      │
+       ▼      ▼      ▼      ▼    (executed sequentially)
+   ┌──────┐┌──────┐┌──────┐┌──────┐
+   │⏰ BTB ││✈️ FLT││🏨 HTL││📋 ITN│  Each skill:
+   │      ││      ││      ││      │  1. Builds search queries
+   │3 web ││3 web ││3 web ││4 web │  2. Searches web via Tavily
+   │search││search││search││search│  3. Analyzes with Claude
+   └──────┘└──────┘└──────┘└──────┘  4. Returns structured result
+       │      │      │      │
+       ▼      ▼      ▼      ▼
+┌─────────────────────────────────────────────┐
+│  CHAT UI — Results rendered in conversation │
+│                                             │
+│  - Summary cards with key metrics           │
+│  - Live activity feed (watch agents work)   │
+│  - Booking links to cheapest options        │
+│  - Source URLs for every claim              │
+│  - Quick actions: refine, compare, rebook   │
+└─────────────────────────────────────────────┘
+```
+
+## Skill Orchestrator — How Routing Works
+
+The orchestrator reads all skill manifests (name, description, triggers, required inputs) and uses Claude to:
+
+1. **Classify intent** — What does the user want?
+2. **Extract parameters** — Origin, destination, dates, budget from natural language
+3. **Build execution plan** — Which skill(s) to run, in what order
+4. **Chain skills** — Complex queries trigger multiple skills sequentially
 
 ```
-User Query: "Hyderabad to Bali, April 2026"
-    │
-    ▼
-┌──────────────────────────────────┐
-│         ORCHESTRATOR             │
-│  Parses intent, delegates,      │
-│  consolidates via Claude LLM    │
-└──────┬───────┬───────┬──────────┘
-       │       │       │
-       ▼       ▼       ▼         (parallel execution)
-┌──────────┐ ┌──────────┐ ┌──────────┐
-│  PRICE   │ │ DEMAND   │ │ BOOKING  │
-│ SCANNER  │ │ SIGNAL   │ │ WINDOW   │
-│          │ │          │ │          │
-│ Searches │ │ Searches │ │ Searches │
-│ current  │ │ festivals│ │ advance  │
-│ flight & │ │ holidays │ │ booking  │
-│ hotel    │ │ peak     │ │ patterns │
-│ prices   │ │ seasons  │ │ airline  │
-│          │ │ weather  │ │ sales    │
-└──────────┘ └──────────┘ └──────────┘
-       │       │       │
-       ▼       ▼       ▼
-┌──────────────────────────────────┐
-│  ORCHESTRATOR consolidates:     │
-│                                  │
-│  ✈ Price snapshot by date range  │
-│  📅 Demand signals & alerts      │
-│  ⏰ Book now vs wait advice      │
-│  🔗 Direct booking links         │
-│  📎 Source URLs for every claim   │
-└──────────────────────────────────┘
+"Compare Bali vs Phuket"     → trip_compare (chains best_time_to_book + destination_intel)
+"Visa for Thailand"          → destination_intel (single skill)
+"Cheapest flights to Bangkok"→ flight_search (single skill)
+"Plan a trip to Bali"        → best_time_to_book → flight_search → hotel_search → itinerary_planner
 ```
 
-## Sample Output
+## Sample Output — Best Time to Book
 
 ```
-Route: Hyderabad -> Bali | April 2026
+Route: Hyderabad → Bali | April 2026
 
 PRICE SNAPSHOT
   Average flight: $145-289 USD
   Price range: $145 - $452 USD
 
+  🟢 Apr 1-7:   $320 (cheap)
+  🔴 Apr 8-14:  $480 (expensive — Nyepi week)
+  🟡 Apr 15-21: $350 (moderate)
+  🟢 Apr 22-30: $310 (cheap — best window)
+
 DEMAND SIGNALS
-  🔴 Bali Spirit Festival (Apr 15-19) — prices spike in Ubud
-  🔴 Ubud Food Festival (Apr 22-26) — peak hotel demand
+  🔴 Bali Spirit Festival (Apr 15-19) — hotel prices spike in Ubud
+  🔴 Ubud Food Festival (Apr 22-26) — peak demand
   🟡 Indian school holidays (Apr 1-15) — higher demand from India
 
 BOOKING RECOMMENDATIONS
-  ✅ FLIGHTS: Book now (6-week sweet spot, prices trending up)
+  ✅ FLIGHTS: Book now — 6-week sweet spot, prices trending up
   ⚠️ HOTELS: Book now for festival periods, wait for non-festival dates
 
-BEST DATES: April 1-14 (before major festivals)
-AVOID: April 15-26 (two overlapping festivals)
-ESTIMATED SAVINGS: 15-20% vs last-minute booking
-
-SOURCES: 7 verified references
+BEST DATES: April 1-14 (before festivals)
+AVOID: April 15-26 (overlapping festivals, +40% prices)
+SAVINGS: 15-20% vs last-minute booking
+SOURCES: 7 verified references with URLs
 ```
-
-## Tech Stack
-
-| Component | Tool |
-|---|---|
-| Agent Orchestration | Claude (Anthropic API) |
-| Web Search | Tavily API |
-| Language | Python 3.11+ |
-| UI | Streamlit |
-| Charts | Plotly |
-| Schemas | Pydantic |
 
 ## Project Structure
 
 ```
 tripagent/
-├── agents/
-│   ├── orchestrator.py        # Coordinator — parses queries, runs agents, consolidates
-│   ├── price_scanner.py       # Searches current flight & hotel prices
-│   ├── demand_signal.py       # Finds festivals, holidays, peak seasons
-│   └── booking_window.py      # Researches advance booking patterns
+├── core_events.py                 # Event system for live agent progress tracking
 ├── search/
-│   └── web_search.py          # Tavily API wrapper
-├── models/
-│   └── schemas.py             # Pydantic models for structured output
+│   └── web_search.py              # Tavily API wrapper (search + batch search)
+├── skills/
+│   ├── base.py                    # BaseSkill, SkillManifest, SkillResult
+│   ├── registry.py                # Skill discovery and loading
+│   ├── skill_orchestrator.py      # LLM-powered router (intent → skill plan)
+│   ├── flight_search/skill.py     # ✈️ Flight search and comparison
+│   ├── hotel_search/skill.py      # 🏨 Hotel search and comparison
+│   ├── best_time_to_book/skill.py # ⏰ Booking timing prediction
+│   ├── itinerary_planner/skill.py # 📋 Day-by-day itinerary builder
+│   ├── destination_intel/skill.py # 🌍 Visa, weather, festivals, tips
+│   └── trip_compare/skill.py      # 🆚 Side-by-side destination comparison
 ├── ui/
-│   ├── app.py                 # Streamlit app
-│   └── components/
-│       ├── heatmap.py         # Price calendar heatmap
-│       ├── alerts.py          # Demand signal alert cards
-│       ├── recommendation.py  # Booking recommendation display
-│       └── booking_links.py   # Clickable booking links
+│   └── chat_app.py                # Streamlit chat interface with live agent view
+├── tests/
 ├── .env.example
 ├── pyproject.toml
 └── README.md
+```
+
+## Adding a New Skill
+
+The architecture is designed for extensibility. To add a new skill:
+
+1. Create `skills/your_skill/skill.py`
+2. Define a `SkillManifest` (name, description, triggers, inputs)
+3. Extend `BaseSkill` and implement `execute(params) → SkillResult`
+4. Register in `skills/registry.py`
+
+The orchestrator automatically discovers and routes to it. No changes to the UI needed.
+
+```python
+# Example: Adding a "price_tracker" skill
+class PriceTrackerSkill(BaseSkill):
+    manifest = SkillManifest(
+        name="price_tracker",
+        description="Monitor flight prices and alert on drops",
+        triggers=["track price", "alert me", "price drop"],
+        inputs_required=["origin", "destination"],
+    )
+
+    def execute(self, params: dict) -> SkillResult:
+        # Use self.web_search() and self.emit() from BaseSkill
+        results = self.web_search(f"flights {params['origin']} to {params['destination']} prices")
+        # ... analyze and return SkillResult
 ```
 
 ## Setup
@@ -133,7 +174,7 @@ source .venv/bin/activate
 ### 2. Install dependencies
 
 ```bash
-pip install claude-agent-sdk tavily-python streamlit plotly pydantic python-dotenv anthropic
+pip install anthropic tavily-python streamlit plotly pydantic python-dotenv
 ```
 
 ### 3. Set up API keys
@@ -142,58 +183,48 @@ pip install claude-agent-sdk tavily-python streamlit plotly pydantic python-dote
 cp .env.example .env
 ```
 
-Edit `.env` and add your keys:
-
+Edit `.env`:
 ```
 ANTHROPIC_API_KEY=your_key_here
 TAVILY_API_KEY=your_key_here
 ```
 
-- **Anthropic API key:** [console.anthropic.com](https://console.anthropic.com)
-- **Tavily API key:** [tavily.com](https://tavily.com) (free tier: 1,000 searches/month)
+- Anthropic API key: [console.anthropic.com](https://console.anthropic.com)
+- Tavily API key: [tavily.com](https://tavily.com) (free: 1,000 searches/month)
 
 ### 4. Run
 
-**Streamlit UI:**
 ```bash
-streamlit run ui/app.py
+streamlit run ui/chat_app.py
 ```
 
-**CLI:**
-```bash
-python agents/orchestrator.py "Best time to book flights from Delhi to Bangkok in May 2026"
-```
+Then open http://localhost:8501 and start chatting.
 
-## How It Works
+## Tech Stack
 
-1. **Query Parsing** — Claude extracts origin, destination, month, year from natural language
-2. **Parallel Research** — Three agents search the web simultaneously via Tavily:
-   - **Price Scanner:** Searches for current flight/hotel prices across booking platforms
-   - **Demand Signal:** Finds festivals, holidays, school breaks, weather patterns
-   - **Booking Window:** Researches optimal advance booking timing and airline sale patterns
-3. **Consolidation** — Claude synthesizes all research into a structured prediction with:
-   - Price ranges by date period
-   - Demand signals ranked by severity
-   - Actionable booking recommendations with confidence levels
-   - Direct booking links to cheapest options
-4. **Source Attribution** — Every price and recommendation links back to its source URL
+| Component | Tool | Why |
+|-----------|------|-----|
+| LLM | Claude (Anthropic) | Best for agentic reasoning and structured output |
+| Web Search | Tavily API | Structured search results, no scraping |
+| UI | Streamlit | Fast prototyping with chat support |
+| Schemas | Pydantic (dataclasses) | Structured skill manifests and results |
+| Language | Python 3.11+ | Core language |
 
-## Key Design Decisions
+## Design Decisions
 
-- **No static data** — All information comes from live web search, ensuring prices and events are current
-- **Parallel execution** — Three agents run simultaneously via ThreadPoolExecutor, reducing total latency
-- **Structured output** — Pydantic schemas validate every response, preventing malformed results
-- **Fallback booking links** — Even if the LLM doesn't extract direct URLs, the system generates search links to Google Flights, Skyscanner, MakeMyTrip, and ixigo
-- **Source traceability** — Every claim is traceable to a URL, following Explainable AI principles
+- **Skill architecture over monolithic agents** — Each skill is self-contained with its own search queries, analysis prompts, and output format. Adding a new capability doesn't touch existing code.
+- **LLM-powered routing** — The orchestrator uses Claude to classify intent and extract parameters, not regex or keyword matching. Handles natural language ambiguity.
+- **Web search over APIs** — No dependency on specific airline/hotel APIs. Works for any destination worldwide. Prices are always current.
+- **Event streaming** — Skills emit search/progress events in real-time, making the agentic orchestration visible to the user instead of a black box.
+- **Source attribution** — Every price and recommendation traces back to a URL. Follows Explainable AI principles.
 
 ## Roadmap
 
-- [ ] Price Drop Watchdog — monitor prices and alert on drops
-- [ ] "What If" Scenario Engine — shift dates, change budget, add cities
-- [ ] Multi-city Trip Planning — combine multiple destinations
-- [ ] Group Trip Splitter — handle different budgets and interests
-- [ ] Visa & Requirements Checker — auto-check entry requirements
-- [ ] Competitor Price Comparison Dashboard
+- [ ] Price Drop Watchdog — monitor prices over time and alert on drops
+- [ ] "What If" Scenario Engine — shift dates, change budget, compare options
+- [ ] Eval framework — score itinerary quality, price accuracy, source reliability
+- [ ] Multi-city trip planning — combine multiple destinations
+- [ ] Group trip splitter — handle different budgets and interests
 
 ## License
 
